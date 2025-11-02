@@ -9,6 +9,8 @@ async function createApplication(guildId, appName) {
         isActive: false,
         mainChannel: null,
         responseChannel: null,
+        acceptRole: null,
+        denyRole: null,
     };
 
     await applicationCollection.insertOne(application);
@@ -60,6 +62,35 @@ async function getActiveApplication(guildId) {
 async function getApplication(guildId, appName) {
     return await applicationCollection.findOne({ guildId, appName });
 }
+
+async function setAcceptRole(guildId, appName, roleId) {
+    await applicationCollection.updateOne(
+        { guildId, appName },
+        { $set: { acceptRole: roleId } }
+    );
+}
+
+async function setDenyRole(guildId, appName, roleId) {
+    await applicationCollection.updateOne(
+        { guildId, appName },
+        { $set: { denyRole: roleId } }
+    );
+}
+
+async function removeAcceptRole(guildId, appName) {
+    await applicationCollection.updateOne(
+        { guildId, appName },
+        { $set: { acceptRole: null } }
+    );
+}
+
+async function removeDenyRole(guildId, appName) {
+    await applicationCollection.updateOne(
+        { guildId, appName },
+        { $set: { denyRole: null } }
+    );
+}
+
 module.exports = {
     createApplication,
     addQuestion,
@@ -68,4 +99,8 @@ module.exports = {
     activateApplication,
     getActiveApplication,
     getApplication,
+    setAcceptRole,
+    setDenyRole,
+    removeAcceptRole,
+    removeDenyRole,
 };

@@ -13,7 +13,11 @@ const {
     activateApplication, 
     getApplication, 
     addQuestion, 
-    removeQuestion
+    removeQuestion,
+    setAcceptRole,
+    setDenyRole,
+    removeAcceptRole,
+    removeDenyRole
 } = require('../../models/applications');
 const { applicationCollection } = require('../../mongodb');
 const cmdIcons = require('../../UI/icons/commandicons');
@@ -96,6 +100,42 @@ module.exports = {
                     option.setName('channel')
                         .setDescription('The response channel for application reviews.')
                         .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('setrole')
+                .setDescription('Set accept or deny role for an application.')
+                .addStringOption(option =>
+                    option.setName('appname')
+                        .setDescription('The application name.')
+                        .setRequired(true))
+                .addStringOption(option =>
+                    option.setName('type')
+                        .setDescription('Role type (accept or deny).')
+                        .setRequired(true)
+                        .addChoices(
+                            { name: 'Accept Role', value: 'accept' },
+                            { name: 'Deny Role', value: 'deny' }
+                        ))
+                .addRoleOption(option =>
+                    option.setName('role')
+                        .setDescription('The role to assign.')
+                        .setRequired(true)))
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('removerole')
+                .setDescription('Remove accept or deny role from an application.')
+                .addStringOption(option =>
+                    option.setName('appname')
+                        .setDescription('The application name.')
+                        .setRequired(true))
+                .addStringOption(option =>
+                    option.setName('type')
+                        .setDescription('Role type to remove (accept or deny).')
+                        .setRequired(true)
+                        .addChoices(
+                            { name: 'Accept Role', value: 'accept' },
+                            { name: 'Deny Role', value: 'deny' }
+                        )))
         .addSubcommand(subcommand =>
             subcommand
                 .setName('help')
@@ -209,6 +249,37 @@ module.exports = {
             await activateApplication(guildId, name, app.mainChannel, channel.id);
             return interaction.editReply(`📥 Response channel for **${name}** set to ${channel}.`);
 
+        } else if (subcommand === 'setrole') {
+            const name = interaction.options.getString('appname');
+            const type = interaction.options.getString('type');
+            const role = interaction.options.getRole('role');
+
+            const app = await getApplication(guildId, name);
+            if (!app) return interaction.editReply(`❌ Application **${name}** not found.`);
+
+            if (type === 'accept') {
+                await setAcceptRole(guildId, name, role.id);
+                return interaction.editReply(`✅ Accept role for **${name}** set to ${role}.`);
+            } else if (type === 'deny') {
+                await setDenyRole(guildId, name, role.id);
+                return interaction.editReply(`✅ Deny role for **${name}** set to ${role}.`);
+            }
+
+        } else if (subcommand === 'removerole') {
+            const name = interaction.options.getString('appname');
+            const type = interaction.options.getString('type');
+
+            const app = await getApplication(guildId, name);
+            if (!app) return interaction.editReply(`❌ Application **${name}** not found.`);
+
+            if (type === 'accept') {
+                await removeAcceptRole(guildId, name);
+                return interaction.editReply(`🗑️ Accept role removed from **${name}**.`);
+            } else if (type === 'deny') {
+                await removeDenyRole(guildId, name);
+                return interaction.editReply(`🗑️ Deny role removed from **${name}**.`);
+            }
+
         } else if (subcommand === 'help') {
             const helpEmbed = new EmbedBuilder()
                 .setColor(0x1E90FF)
@@ -216,13 +287,14 @@ module.exports = {
                 .setDescription('Follow these steps to set up an application system:')
                 .addFields(
                     { name: '1️⃣ Create Application', value: '`/applications create name:<application-name>`\n*Creates a new application with the specified name.*' },
-                    { name: '2️⃣ Add Questions', value: '`/applications addquestion appname:<application-name> question:<question-text>`\n*Add questions to your application (max 10 questions).*' },
+                    { name: '2️⃣ Add Questions', value: '`/applications addquestion appname:<application-name> question:<question-text>`\n*Add questions to your application (max 5 questions).*' },
                     { name: '3️⃣ Set Main Channel', value: '`/applications setmainchannel appname:<application-name> channel:<channel>`\n*Set the channel where users can see and apply.*' },
                     { name: '4️⃣ Set Response Channel', value: '`/applications setresponsechannel appname:<application-name> channel:<channel>`\n*Set the channel where staff will review submissions.*' },
-                    { name: '5️⃣ Activate Application', value: '`/applications activate name:<application-name>`\n*Activates the application and posts the application form in the main channel.*' }
+                    { name: '5️⃣ Set Roles (Optional)', value: '`/applications setrole appname:<name> type:<accept/deny> role:<@role>`\n*Set roles to be assigned when applications are accepted or denied.*' },
+                    { name: '6️⃣ Activate Application', value: '`/applications activate name:<application-name>`\n*Activates the application and posts the application form in the main channel.*' }
                 )
                 .addFields(
-                    { name: '📝 Managing Applications', value: '`/applications show` - View all applications\n`/applications removequestion appname:<name> index:<number>` - Remove a question\n`/applications delete name:<application-name>` - Delete an application' }
+                    { name: '📝 Managing Applications', value: '`/applications show` - View all applications\n`/applications removequestion appname:<name> index:<number>` - Remove a question\n`/applications removerole appname:<name> type:<accept/deny>` - Remove a role\n`/applications delete name:<application-name>` - Delete an application' }
                 )
                 .setFooter({ text: 'Applications must have channels set and at least one question before activation.' })
                 .setTimestamp();
@@ -249,12 +321,16 @@ module.exports = {
                     : 'No questions added.';
                 const mainChannel = app.mainChannel ? `<#${app.mainChannel}>` : 'Not set.';
                 const responseChannel = app.responseChannel ? `<#${app.responseChannel}>` : 'Not set.';
+                const acceptRole = app.acceptRole ? `<@&${app.acceptRole}>` : 'Not set.';
+                const denyRole = app.denyRole ? `<@&${app.denyRole}>` : 'Not set.';
     
                 return `**${index + 1}. ${app.appName}**\n` +
                     `**Status:** ${status}\n` +
                     `**Questions:**\n${questions}\n` +
                     `**Main Channel:** ${mainChannel}\n` +
-                    `**Response Channel:** ${responseChannel}\n`;
+                    `**Response Channel:** ${responseChannel}\n` +
+                    `**Accept Role:** ${acceptRole}\n` +
+                    `**Deny Role:** ${denyRole}\n`;
             });
     
             // **Splitting into pages (Limit: 2048)**

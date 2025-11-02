@@ -68,6 +68,36 @@ module.exports = (client) => {
 
             await interaction.message.edit({ embeds: [updatedEmbed], components: [disabledRow] });
 
+            const appName = embed.title.replace('📥 Application - ', '');
+            const app = await getApplication(guildId, appName);
+            
+            let roleAssigned = false;
+            let roleError = null;
+
+            try {
+                const member = await interaction.guild.members.fetch(userId);
+                
+                if (status === 'accepted' && app?.acceptRole) {
+                    const role = interaction.guild.roles.cache.get(app.acceptRole);
+                    if (role) {
+                        await member.roles.add(role);
+                        roleAssigned = true;
+                    } else {
+                        roleError = 'Accept role not found.';
+                    }
+                } else if (status === 'denied' && app?.denyRole) {
+                    const role = interaction.guild.roles.cache.get(app.denyRole);
+                    if (role) {
+                        await member.roles.add(role);
+                        roleAssigned = true;
+                    } else {
+                        roleError = 'Deny role not found.';
+                    }
+                }
+            } catch (error) {
+                roleError = `Failed to assign role: ${error.message}`;
+            }
+
             try {
                 const user = await client.users.fetch(userId);
                 const dm = new EmbedBuilder()
@@ -75,9 +105,23 @@ module.exports = (client) => {
                     .setDescription(`Your application to **${interaction.guild.name}** was **${status}**.`)
                     .setColor(color);
                 await user.send({ embeds: [dm] });
-                interaction.followUp({ content: '📬 User has been notified.', ephemeral: true });
+                
+                let responseMsg = '📬 User has been notified.';
+                if (roleAssigned) {
+                    responseMsg += ' ✅ Role assigned successfully.';
+                } else if (roleError) {
+                    responseMsg += ` ⚠️ ${roleError}`;
+                }
+                
+                interaction.followUp({ content: responseMsg, ephemeral: true });
             } catch {
-                interaction.followUp({ content: '⚠️ Could not DM the user.', ephemeral: true });
+                let responseMsg = '⚠️ Could not DM the user.';
+                if (roleAssigned) {
+                    responseMsg += ' ✅ Role assigned successfully.';
+                } else if (roleError) {
+                    responseMsg += ` ⚠️ ${roleError}`;
+                }
+                interaction.followUp({ content: responseMsg, ephemeral: true });
             }
         }
     });
